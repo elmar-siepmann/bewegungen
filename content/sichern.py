@@ -1,0 +1,160 @@
+"""Notebooks aus dem Browser sichern, ohne Download.
+
+Auf dem iPad laedt Safari keine Dateien aus JupyterLite herunter. Diese
+Funktion liest deshalb die geaenderten Notebooks direkt aus dem Speicher des
+Browsers (IndexedDB) und zeigt fuer jedes einen Knopf. Der Knopf oeffnet das
+Teilen-Menue des Geraets ("In Dateien sichern", AirDrop, Mail ...). Klappt das
+nicht, kann man den Inhalt in die Zwischenablage kopieren.
+
+Benutzung (im Notebook 00_sichern.ipynb):
+
+    from sichern import sichern
+    sichern()
+
+Wichtig: Vorher das Notebook, das man sichern will, speichern (Disketten-
+Symbol). Gesichert wird der zuletzt gespeicherte Stand. Notebooks, die nie
+veraendert wurden, liegen nicht im Browser und tauchen nicht auf; sie stehen
+ohnehin unveraendert auf der Webseite.
+"""
+
+import uuid
+
+from IPython.display import HTML, display
+
+
+def sichern():
+    kennung = "s" + uuid.uuid4().hex[:8]
+    display(HTML(_VORLAGE.replace("KENNUNG", kennung)))
+
+
+_VORLAGE = r"""
+<div id="KENNUNG" style="font-family: sans-serif; font-size: 16px;">
+  <div class="meldung">Suche gespeicherte Notebooks ...</div>
+  <div class="liste" style="margin-top: 8px;"></div>
+</div>
+<script>
+(function () {
+  const box = document.getElementById("KENNUNG");
+  const meldung = box.querySelector(".meldung");
+  const liste = box.querySelector(".liste");
+
+  function oeffne(name) {
+    return new Promise(function (ok, fehler) {
+      const anfrage = indexedDB.open(name);
+      anfrage.onsuccess = function () { ok(anfrage.result); };
+      anfrage.onerror = function () { fehler(anfrage.error); };
+    });
+  }
+
+  function alleEintraege(db) {
+    return new Promise(function (ok, fehler) {
+      const ergebnis = [];
+      const tx = db.transaction("files", "readonly");
+      const anfrage = tx.objectStore("files").openCursor();
+      anfrage.onsuccess = function () {
+        const cursor = anfrage.result;
+        if (cursor) { ergebnis.push([cursor.key, cursor.value]); cursor.continue(); }
+        else { ok(ergebnis); }
+      };
+      anfrage.onerror = function () { fehler(anfrage.error); };
+    });
+  }
+
+  async function datenbanken() {
+    let namen = [];
+    if (indexedDB.databases) {
+      try { namen = (await indexedDB.databases()).map(function (d) { return d.name; }); }
+      catch (e) { namen = []; }
+    }
+    if (namen.length === 0) { namen = ["JupyterLite Storage"]; }
+    return namen;
+  }
+
+  function alsText(wert) {
+    let inhalt = wert && wert.content !== undefined ? wert.content : wert;
+    if (typeof inhalt === "string") { return inhalt; }
+    return JSON.stringify(inhalt, null, 1);
+  }
+
+  function knopf(beschriftung) {
+    const k = document.createElement("button");
+    k.textContent = beschriftung;
+    k.style.cssText = "font-size: 16px; padding: 8px 14px; margin: 4px 8px 4px 0; border-radius: 6px; border: 1px solid #888; background: #f2f2f2;";
+    return k;
+  }
+
+  function teilbareDatei(name, text) {
+    const versuche = [
+      new File([text], name, { type: "application/json" }),
+      new File([text], name, { type: "text/plain" }),
+      new File([text], name + ".txt", { type: "text/plain" })
+    ];
+    if (!navigator.canShare) { return null; }
+    for (const f of versuche) {
+      try { if (navigator.canShare({ files: [f] })) { return f; } } catch (e) {}
+    }
+    return null;
+  }
+
+  function zeile(name, text) {
+    const z = document.createElement("div");
+    z.style.cssText = "border-top: 1px solid #ddd; padding: 6px 0;";
+    const titel = document.createElement("div");
+    titel.innerHTML = "<b>" + name + "</b>";
+    z.appendChild(titel);
+    const status = document.createElement("div");
+    status.style.cssText = "font-size: 14px; color: #555;";
+
+    const datei = teilbareDatei(name, text);
+    if (datei) {
+      const k = knopf("Teilen / In Dateien sichern");
+      k.onclick = function () {
+        navigator.share({ files: [datei], title: name })
+          .then(function () { status.textContent = "Geteilt."; })
+          .catch(function (e) { status.textContent = "Nicht geteilt: " + e.name; });
+      };
+      z.appendChild(k);
+    }
+    const k2 = knopf("Inhalt kopieren");
+    k2.onclick = function () {
+      navigator.clipboard.writeText(text)
+        .then(function () { status.textContent = "Kopiert. Jetzt z. B. in eine Notiz oder Mail einfügen."; })
+        .catch(function (e) { status.textContent = "Kopieren ging nicht: " + e.name; });
+    };
+    z.appendChild(k2);
+    if (!datei) {
+      status.textContent = "Teilen wird von diesem Browser nicht unterstützt, nur Kopieren.";
+    }
+    z.appendChild(status);
+    liste.appendChild(z);
+  }
+
+  (async function () {
+    try {
+      let gefunden = 0;
+      for (const name of await datenbanken()) {
+        let db;
+        try { db = await oeffne(name); } catch (e) { continue; }
+        if (!db.objectStoreNames.contains("files")) { db.close(); continue; }
+        const eintraege = await alleEintraege(db);
+        db.close();
+        eintraege.sort(function (a, b) { return String(a[0]).localeCompare(String(b[0])); });
+        for (const [pfad, wert] of eintraege) {
+          if (!String(pfad).endsWith(".ipynb")) { continue; }
+          if (String(pfad).split("/").pop() === "00_sichern.ipynb") { continue; }
+          zeile(String(pfad).split("/").pop(), alsText(wert));
+          gefunden += 1;
+        }
+      }
+      if (gefunden === 0) {
+        meldung.textContent = "Keine geänderten Notebooks im Browser gefunden. Hast du dein Notebook gespeichert?";
+      } else {
+        meldung.textContent = gefunden + " Notebook(s) gefunden. Tippe bei dem, das du sichern willst, auf einen Knopf.";
+      }
+    } catch (e) {
+      meldung.textContent = "Fehler beim Lesen des Browserspeichers: " + e;
+    }
+  })();
+})();
+</script>
+"""

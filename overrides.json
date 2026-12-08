@@ -8,31 +8,6 @@
         "label": "Löschen",
         "caption": "Markierte Datei löschen (danach Seite neu laden)",
         "rank": 50
-      },
-      {
-        "name": "duplicate",
-        "command": "filebrowser:duplicate",
-        "icon": "ui-components:copy",
-        "label": "Duplizieren",
-        "caption": "Kopie der markierten Datei anlegen (Sicherung im Browser)",
-        "rank": 51
-      },
-      {
-        "name": "rename",
-        "command": "filebrowser:rename",
-        "icon": "ui-components:edit",
-        "label": "Umbenennen",
-        "caption": "Markierte Datei umbenennen",
-        "rank": 52
-      },
-      {
-        "name": "open-as-text",
-        "command": "filebrowser:open",
-        "args": { "factory": "Editor" },
-        "icon": "ui-components:text-editor",
-        "label": "Als Text",
-        "caption": "Markierte Datei als Text öffnen (zum Kopieren)",
-        "rank": 53
       }
     ]
   }
