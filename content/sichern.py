@@ -74,6 +74,95 @@ def zurueckholen():
     print("Steht deine hochgeladene Datei nicht dabei, lade sie in denselben Ordner wie dieses Notebook hoch.")
 
 
+def einfuegen():
+    """Ein Notebook aus kopiertem Text wiederherstellen.
+
+    Zeigt ein Textfeld. Dort den Text einfuegen, den man frueher mit
+    "Inhalt kopieren" gesichert hat, einen Namen eingeben und auf den Knopf
+    tippen. Das Notebook wird direkt in den Speicher des Browsers geschrieben.
+    """
+    kennung = "e" + uuid.uuid4().hex[:8]
+    display(HTML(_EINFUEGEN.replace("KENNUNG", kennung)))
+
+
+_EINFUEGEN = r"""
+<div id="KENNUNG" style="font-family: sans-serif; font-size: 16px;">
+  <div>1. Gesicherten Text hier einfügen (lange tippen → Einsetzen):</div>
+  <textarea class="text" rows="6" style="width: 95%; font-size: 14px; margin: 6px 0;"></textarea>
+  <div>2. Name des Notebooks:
+    <input class="name" type="text" value="zurueckgeholt.ipynb" style="font-size: 16px; width: 60%;">
+  </div>
+  <button class="los" style="font-size: 16px; padding: 8px 14px; margin: 8px 0; border-radius: 6px; border: 1px solid #888; background: #f2f2f2;">3. Als Notebook speichern</button>
+  <div class="meldung" style="font-size: 14px; color: #555;"></div>
+</div>
+<script>
+(function () {
+  const box = document.getElementById("KENNUNG");
+  const meldung = box.querySelector(".meldung");
+
+  function anfrage(r) {
+    return new Promise(function (ok, fehler) {
+      r.onsuccess = function () { ok(r.result); };
+      r.onerror = function () { fehler(r.error); };
+    });
+  }
+
+  async function speicherDb() {
+    let namen = [];
+    if (indexedDB.databases) {
+      try { namen = (await indexedDB.databases()).map(function (d) { return d.name; }); } catch (e) {}
+    }
+    namen.sort(function (a, b) { return (b.indexOf("JupyterLite") >= 0) - (a.indexOf("JupyterLite") >= 0); });
+    if (namen.indexOf("JupyterLite Storage") < 0) { namen.push("JupyterLite Storage"); }
+    for (const name of namen) {
+      const db = await anfrage(indexedDB.open(name));
+      if (db.objectStoreNames.contains("files")) { return db; }
+      db.close();
+    }
+    throw new Error("Speicher von JupyterLite nicht gefunden");
+  }
+
+  box.querySelector(".los").onclick = async function () {
+    try {
+      const text = box.querySelector(".text").value.trim();
+      let name = box.querySelector(".name").value.trim().replace(/\.(txt|json)$/i, "");
+      if (!name) { name = "zurueckgeholt"; }
+      if (!/\.ipynb$/i.test(name)) { name += ".ipynb"; }
+      if (name.indexOf("/") >= 0) { meldung.textContent = "Bitte keinen Schrägstrich im Namen."; return; }
+      let nb;
+      try { nb = JSON.parse(text); } catch (e) {
+        meldung.textContent = "Das ist kein vollständiger Notebook-Text. Wurde alles eingefügt (beginnt mit { und endet mit })?";
+        return;
+      }
+      if (!nb || !nb.cells || !nb.nbformat) { meldung.textContent = "Der Text enthält kein Notebook."; return; }
+      const db = await speicherDb();
+      const vorhanden = await anfrage(db.transaction("files", "readonly").objectStore("files").get(name));
+      if (vorhanden) {
+        db.close();
+        meldung.textContent = "Es gibt schon eine Datei " + name + ". Bitte einen anderen Namen wählen.";
+        return;
+      }
+      const jetzt = new Date().toISOString();
+      const eintrag = {
+        name: name, path: name, created: jetzt, last_modified: jetzt,
+        format: "json", mimetype: "application/json", content: nb,
+        size: new TextEncoder().encode(JSON.stringify(nb)).length,
+        writable: true, type: "notebook"
+      };
+      const tx = db.transaction("files", "readwrite");
+      tx.objectStore("files").put(eintrag, name);
+      await new Promise(function (ok, fehler) { tx.oncomplete = ok; tx.onerror = function () { fehler(tx.error); }; });
+      db.close();
+      meldung.textContent = "Gespeichert als " + name + ". Dateibrowser links aktualisieren (Kreispfeil) oder Seite neu laden.";
+    } catch (e) {
+      meldung.textContent = "Fehler: " + e;
+    }
+  };
+})();
+</script>
+"""
+
+
 def sichern():
     kennung = "s" + uuid.uuid4().hex[:8]
     display(HTML(_VORLAGE.replace("KENNUNG", kennung)))
