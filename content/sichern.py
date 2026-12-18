@@ -17,9 +17,52 @@ veraendert wurden, liegen nicht im Browser und tauchen nicht auf; sie stehen
 ohnehin unveraendert auf der Webseite.
 """
 
+import json
+import os
 import uuid
 
 from IPython.display import HTML, display
+
+
+def zurueckholen():
+    """Hochgeladene Sicherungen wieder zu Notebooks machen.
+
+    Beim Sichern haengt das iPad manchmal .txt oder .json an den Namen
+    (z. B. 06_simulieren_neu.ipynb.txt). Nach dem Hochladen oeffnet sich die
+    Datei dann als Text mit geschweiften Klammern. Diese Funktion sucht solche
+    Dateien, prueft, ob ein Notebook drinsteckt, und speichert es unter dem
+    richtigen Namen mit der Endung .ipynb.
+    """
+    gefunden = 0
+    for ordner, _, dateien in os.walk("."):
+        for datei in dateien:
+            if datei.endswith(".ipynb") or not datei.lower().endswith((".txt", ".json")):
+                continue
+            pfad = os.path.join(ordner, datei)
+            try:
+                with open(pfad, encoding="utf-8") as f:
+                    nb = json.load(f)
+            except (OSError, ValueError, UnicodeDecodeError):
+                continue
+            if not (isinstance(nb, dict) and "cells" in nb and "nbformat" in nb):
+                continue
+            name = datei
+            while name.lower().endswith((".txt", ".json")):
+                name = name.rsplit(".", 1)[0]
+            if not name.endswith(".ipynb"):
+                name += ".ipynb"
+            ziel = os.path.join(ordner, name)
+            if os.path.exists(ziel):
+                ziel = ziel[:-6] + "_zurueck.ipynb"
+            with open(ziel, "w", encoding="utf-8") as f:
+                json.dump(nb, f, ensure_ascii=False, indent=1)
+            os.remove(pfad)
+            print(f"{datei}  ->  {os.path.basename(ziel)}")
+            gefunden += 1
+    if gefunden == 0:
+        print("Keine Sicherung gefunden. Hast du die Datei hochgeladen?")
+    else:
+        print("Fertig. Falls die Datei links noch nicht auftaucht: Dateibrowser aktualisieren (Kreispfeil).")
 
 
 def sichern():
