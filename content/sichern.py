@@ -27,19 +27,23 @@ from IPython.display import HTML, display
 def zurueckholen():
     """Hochgeladene Sicherungen wieder zu Notebooks machen.
 
-    Beim Sichern haengt das iPad manchmal .txt oder .json an den Namen
-    (z. B. 06_simulieren_neu.ipynb.txt). Nach dem Hochladen oeffnet sich die
-    Datei dann als Text mit geschweiften Klammern. Diese Funktion sucht solche
-    Dateien, prueft, ob ein Notebook drinsteckt, und speichert es unter dem
-    richtigen Namen mit der Endung .ipynb.
+    Beim Sichern aendert das iPad manchmal den Namen (haengt z. B. .txt oder
+    .json an oder laesst die Endung weg). Nach dem Hochladen oeffnet sich die
+    Datei dann als Text mit geschweiften Klammern. Diese Funktion prueft jede
+    Datei, die nicht auf .ipynb endet, ob ein Notebook drinsteckt, und
+    speichert es unter einem Namen mit der Endung .ipynb.
     """
     gefunden = 0
+    gesehen = []
     for ordner, _, dateien in os.walk("."):
         for datei in dateien:
-            if datei.endswith(".ipynb") or not datei.lower().endswith((".txt", ".json")):
-                continue
             pfad = os.path.join(ordner, datei)
+            gesehen.append(pfad[2:] if pfad.startswith("./") else pfad)
+            if datei.endswith(".ipynb"):
+                continue
             try:
+                if os.path.getsize(pfad) > 20_000_000:
+                    continue
                 with open(pfad, encoding="utf-8") as f:
                     nb = json.load(f)
             except (OSError, ValueError, UnicodeDecodeError):
@@ -49,20 +53,25 @@ def zurueckholen():
             name = datei
             while name.lower().endswith((".txt", ".json")):
                 name = name.rsplit(".", 1)[0]
-            if not name.endswith(".ipynb"):
-                name += ".ipynb"
+            if name.lower().endswith(".ipynb"):
+                name = name[:-6]
+            name = name.strip() + ".ipynb"
             ziel = os.path.join(ordner, name)
             if os.path.exists(ziel):
                 ziel = ziel[:-6] + "_zurueck.ipynb"
             with open(ziel, "w", encoding="utf-8") as f:
                 json.dump(nb, f, ensure_ascii=False, indent=1)
             os.remove(pfad)
-            print(f"{datei}  ->  {os.path.basename(ziel)}")
+            print(f"{datei!r}  ->  {os.path.basename(ziel)!r}")
             gefunden += 1
-    if gefunden == 0:
-        print("Keine Sicherung gefunden. Hast du die Datei hochgeladen?")
-    else:
+    if gefunden:
         print("Fertig. Falls die Datei links noch nicht auftaucht: Dateibrowser aktualisieren (Kreispfeil).")
+        return
+    print("Keine Sicherung gefunden. Diese Dateien sehe ich:")
+    for pfad in sorted(gesehen):
+        if not pfad.lower().endswith(".pdf"):
+            print("   ", repr(pfad))
+    print("Steht deine hochgeladene Datei nicht dabei, lade sie in denselben Ordner wie dieses Notebook hoch.")
 
 
 def sichern():
